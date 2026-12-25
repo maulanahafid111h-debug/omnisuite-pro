@@ -89,10 +89,12 @@ Jika Anda ingin membagikan file **`.apk`** yang bisa di-install langsung di HP A
 
 ## Ringkasan Cara Kerja Simpan File
 - **Kamera Timestamp:** Setiap jepret otomatis terunduh ke HP (muncul di Galeri Android). Jika pengguna sedang login Google, foto sekaligus otomatis ter-upload ke folder **`Data foto`** di Google Drive akun yang login.
+- **Informasi lokasi kamera:** Stempel dapat memuat koordinat desimal maupun DMS, akurasi dan sumber lokasi (GPS/perkiraan jaringan/manual), elevasi, kecepatan, arah, alamat, serta peta. Lokasi berbasis IP hanya perkiraan dan tidak setepat GPS perangkat.
 - **Konverter & Smart Scan:** Pengguna bebas memilih tujuan simpan sebelum ekspor:
   - **📱 Unduh ke HP** (jalan 100% offline/tanpa login untuk PDF, JPG/PNG, dan Word Presisi)
   - **☁️ Drive Saya** (langsung ke folder `Data foto` di akun Google pengguna)
   - **📱+☁️ Keduanya** (unduh ke HP sekaligus backup ke Drive)
+- **Konverter PDF:** Gabungkan PDF dan gambar sesuai antrean, render PDF ke JPG/PNG, atau pisahkan setiap halaman PDF menjadi file PDF tersendiri. Pemisahan halaman tersedia dari tab upload perangkat; file PDF terenkripsi atau rusak mungkin perlu dibuka/diperbaiki terlebih dahulu.
 
 ## Pembaruan Aplikasi
 

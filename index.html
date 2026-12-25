@@ -730,8 +730,6 @@
       <div id="vaultList" class="list-box" style="max-height:none;flex:1;"></div>
     </div>
   </div>
-
-  
   <!-- ==================== MODAL: LOGIN GOOGLE (OPSIONAL & GRATIS) ==================== -->
   <div class="modal-backdrop" id="authModal" onclick="if(event.target===this) closeAuthModal()">
     <div class="auth-card">
@@ -803,6 +801,9 @@
         <label class="check-chip"><input type="checkbox" id="optShowDate" checked onchange="camRenderOverlays()"> Hari &amp; Tanggal</label>
         <label class="check-chip"><input type="checkbox" id="optShowCoord" checked onchange="camRenderOverlays()"> Koordinat GPS</label>
         <label class="check-chip"><input type="checkbox" id="optShowAcc" checked onchange="camRenderOverlays()"> Akurasi / Elevasi</label>
+        <label class="check-chip"><input type="checkbox" id="optShowDms" onchange="camRenderOverlays()"> Koordinat DMS</label>
+        <label class="check-chip"><input type="checkbox" id="optShowSource" checked onchange="camRenderOverlays()"> Sumber &amp; kualitas lokasi</label>
+        <label class="check-chip"><input type="checkbox" id="optShowMotion" onchange="camRenderOverlays()"> Kecepatan &amp; arah</label>
         <label class="check-chip"><input type="checkbox" id="optShowAddr" checked onchange="camRenderOverlays()"> Alamat Lengkap</label>
         <label class="check-chip"><input type="checkbox" id="optShowNote" checked onchange="camRenderOverlays()"> Catatan / Label</label>
         <label class="check-chip"><input type="checkbox" id="optShowMap" checked onchange="camRenderOverlays()"> 🗺️ Gambar Maps</label>
@@ -836,6 +837,9 @@
           <label>Longitude Manual (Opsional)</label>
           <input type="text" id="optManualLng" placeholder="Contoh: 100.391200" onchange="camApplyManualCoords()" />
         </div>
+      </div>
+      <div class="btn-row" style="margin-bottom:12px;">
+        <button class="btn btn-ghost btn-sm" type="button" onclick="camOpenLocationMap()">🌐 Buka titik di Google Maps</button>
       </div>
 
       <div class="panel-title" style="margin-bottom:8px;">
@@ -1058,6 +1062,7 @@
               <li>Ukuran lengkap A4 – F4 (215×330mm) &amp; Custom mm</li>
               <li>Margin 4 sisi termasuk preset Skripsi 4-4-3-3 cm</li>
               <li>Atur urutan halaman, Fit Width Excel &amp; Gabung 1 PDF</li>
+              <li>Pisahkan setiap halaman PDF menjadi file tersendiri</li>
             </ul>
             <div class="menu-cta"><span>Buka Konverter Pro</span><span>→</span></div>
           </div>
@@ -1188,6 +1193,7 @@
           <button class="preset-card" id="pre-pdf-excel" onclick="convApplyPreset('pdf-excel')">📗 PDF → Excel</button>
           <button class="preset-card" id="pre-pdf-img" onclick="convApplyPreset('pdf-img')">🖼️ PDF → Gambar</button>
           <button class="preset-card" id="pre-image-pdf" onclick="convApplyPreset('image-pdf')">🖼️ Gambar → PDF</button>
+          <button class="preset-card" id="pre-pdf-split" onclick="convApplyPreset('pdf-split')">✂️ Pisah PDF per halaman</button>
         </div>
 
         <div class="grid-2">
@@ -1279,7 +1285,9 @@
                     <option value="xlsx">Excel (.xlsx)</option>
                     <option value="jpg">Gambar JPG (dari PDF)</option>
                     <option value="png">Gambar PNG (dari PDF)</option>
+                    <option value="pdf_split">PDF (Pisah per Halaman)</option>
                   </select>
+                  <div class="muted" id="convSplitHint" style="display:none;margin-top:5px;">Pilih PDF dari perangkat. Setiap halaman dibuat sebagai PDF tersendiri; pemrosesan tidak perlu login. Login hanya diperlukan jika menyimpan ke Drive.</div>
                 </div>
                 <div class="field" id="convMergeField">
                   <label>Mode Banyak File</label>
@@ -1737,7 +1745,8 @@
     let camStream = null, camFacing = 'environment', camTorchOn = false, camUsingStaticPhoto = false;
     let camZoomState = { value: 1, hardware: false };
     let camSelectedBlock = 'time', gpsWatchId = null;
-    let gpsState = { lat: null, lng: null, acc: null, alt: null, address: 'Mencari lokasi GPS...' };
+    let gpsState = { lat: null, lng: null, acc: null, alt: null, speed: null, heading: null, source: 'Menunggu GPS', address: 'Mencari lokasi GPS...' };
+    let gpsManualCoords = false;
     const blockConfig = {
       time: { x: 4,  y: 4,  scale: 100 },
       loc:  { x: 4,  y: 72, scale: 100 },
@@ -1857,27 +1866,38 @@
     function camApplyManualCoords() {
       const la = parseFloat(document.getElementById('optManualLat').value);
       const ln = parseFloat(document.getElementById('optManualLng').value);
-      if (!isNaN(la) && !isNaN(ln)) {
+      if (Number.isFinite(la) && Number.isFinite(ln) && la >= -90 && la <= 90 && ln >= -180 && ln <= 180) {
         gpsState.lat = la;
         gpsState.lng = ln;
-        gpsState.acc = 5;
+        gpsState.acc = null;
+        gpsState.speed = null;
+        gpsState.heading = null;
+        gpsState.source = 'Koordinat manual';
+        gpsManualCoords = true;
         camRenderOverlays();
         camFetchAddress(la, ln);
         camReloadMapImage();
         toast('Koordinat & peta diperbarui!', 'ok');
+      } else {
+        toast('Koordinat tidak valid. Latitude harus -90–90 dan longitude -180–180.', 'err');
       }
     }
 
-    function camApplyPosition(lat, lng, acc, alt, isIpFallback) {
+    function camApplyPosition(lat, lng, acc, alt, isIpFallback, speed, heading) {
       const moved = gpsState.lat === null || Math.abs(gpsState.lat - lat) > 0.00025 || Math.abs(gpsState.lng - lng) > 0.00025;
       gpsState.lat = lat;
       gpsState.lng = lng;
       gpsState.acc = acc !== null && acc !== undefined ? Math.round(acc) : null;
       gpsState.alt = alt !== null && alt !== undefined ? Math.round(alt) : null;
+      gpsState.speed = Number.isFinite(speed) && speed >= 0 ? speed : null;
+      gpsState.heading = Number.isFinite(heading) && heading >= 0 ? heading : null;
+      gpsState.source = isIpFallback ? 'Perkiraan jaringan' : 'GPS perangkat';
       const latInp = document.getElementById('optManualLat');
       const lngInp = document.getElementById('optManualLng');
-      if (latInp && !latInp.value) latInp.value = lat.toFixed(6);
-      if (lngInp && !lngInp.value) lngInp.value = lng.toFixed(6);
+      if (!gpsManualCoords) {
+        if (latInp) latInp.value = lat.toFixed(6);
+        if (lngInp) lngInp.value = lng.toFixed(6);
+      }
       camRenderOverlays();
       if (moved || !mapState.isRealMap) {
         camFetchAddress(lat, lng);
@@ -1920,14 +1940,14 @@
       }
       // 1. Fast coarse lock untuk tampilan instan
       navigator.geolocation.getCurrentPosition(
-        pos => camApplyPosition(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, pos.coords.altitude, false),
+        pos => camApplyPosition(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, pos.coords.altitude, false, pos.coords.speed, pos.coords.heading),
         () => camFallbackIpLocation(),
         { enableHighAccuracy: false, maximumAge: 60000, timeout: 4500 }
       );
       // 2. Continuous high-accuracy lock
       if (gpsWatchId !== null) return;
       gpsWatchId = navigator.geolocation.watchPosition(
-        pos => camApplyPosition(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, pos.coords.altitude, false),
+        pos => camApplyPosition(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, pos.coords.altitude, false, pos.coords.speed, pos.coords.heading),
         err => {
           if (gpsState.lat === null) camFallbackIpLocation();
         },
@@ -1938,6 +1958,14 @@
     function camRefreshGPS() {
       if (gpsWatchId !== null) { navigator.geolocation.clearWatch(gpsWatchId); gpsWatchId = null; }
       gpsState.lat = null;
+      gpsState.speed = null;
+      gpsState.heading = null;
+      gpsState.source = 'Menunggu GPS';
+      gpsState.address = 'Mencari lokasi GPS...';
+      gpsManualCoords = false;
+      document.getElementById('optManualLat').value = '';
+      document.getElementById('optManualLng').value = '';
+      document.getElementById('optManualAddr').value = '';
       mapState.isRealMap = false;
       toast('Memperbarui GPS & Gambar Maps...');
       camStartGPS();
@@ -2169,13 +2197,42 @@
       window.addEventListener('deviceorientation', ev => {
         const h = typeof ev.webkitCompassHeading === 'number' ? ev.webkitCompassHeading : (ev.alpha !== null ? (360 - ev.alpha) % 360 : null);
         if (h === null || isNaN(h)) return;
-        mapState.heading = Math.round(h);
+        const roundedHeading = Math.round(h) % 360;
+        if (roundedHeading === mapState.heading) return;
+        mapState.heading = roundedHeading;
         mapState.compassText = dirs[Math.round(h / 45) % 8] + ' ' + mapState.heading + '°';
         if (CURRENT_VIEW === 'camera') {
           const el = document.getElementById('tsMapCompass');
           if (el) el.textContent = '🧭 ' + mapState.compassText;
+          camRenderOverlays();
         }
       }, true);
+    }
+
+    function camFormatDms(value, isLatitude) {
+      const totalSeconds = Math.round(Math.abs(value) * 36000) / 10;
+      const degrees = Math.floor(totalSeconds / 3600);
+      const minutes = Math.floor((totalSeconds - degrees * 3600) / 60);
+      const seconds = ((totalSeconds - degrees * 3600 - minutes * 60)).toFixed(1);
+      const hemisphere = isLatitude ? (value >= 0 ? 'N' : 'S') : (value >= 0 ? 'E' : 'W');
+      return `${degrees}°${String(minutes).padStart(2, '0')}'${String(seconds).padStart(4, '0')}\"${hemisphere}`;
+    }
+
+    function camLocationQualityText() {
+      if (gpsState.source === 'Perkiraan jaringan') return 'Perkiraan jaringan · akurasi rendah';
+      if (gpsState.source === 'Koordinat manual') return 'Koordinat manual';
+      if (gpsState.acc === null) return gpsState.source;
+      if (gpsState.acc <= 10) return `${gpsState.source} · sangat baik ±${gpsState.acc} m`;
+      if (gpsState.acc <= 50) return `${gpsState.source} · baik ±${gpsState.acc} m`;
+      return `${gpsState.source} · perkiraan ±${gpsState.acc} m`;
+    }
+
+    function camOpenLocationMap() {
+      if (gpsState.lat === null || gpsState.lng === null) {
+        toast('Tunggu GPS atau isi koordinat manual terlebih dahulu.', 'err');
+        return;
+      }
+      window.open(`https://www.google.com/maps?q=${encodeURIComponent(gpsState.lat + ',' + gpsState.lng)}`, '_blank', 'noopener,noreferrer');
     }
 
     function hexToRgba(hex, a) { const c = hex.replace('#',''); return `rgba(${parseInt(c.slice(0,2),16)||0},${parseInt(c.slice(2,4),16)||0},${parseInt(c.slice(4,6),16)||0},${(a/100).toFixed(2)})`; }
@@ -2186,6 +2243,13 @@
       if (document.getElementById('optShowDate').checked) time.push({ text: `${days[now.getDay()]}, ${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`, big: false });
       if (document.getElementById('optShowCoord').checked) loc.push({ text: gpsState.lat !== null ? `📍 ${gpsState.lat.toFixed(6)}, ${gpsState.lng.toFixed(6)}` : '📍 Menunggu GPS...', big: false });
       if (document.getElementById('optShowAcc').checked && gpsState.acc !== null) loc.push({ text: `🎯 ±${gpsState.acc}m` + (gpsState.alt !== null ? ` · ${gpsState.alt}m dpl` : ''), big: false });
+      if (document.getElementById('optShowDms').checked && gpsState.lat !== null) loc.push({ text: `🌐 ${camFormatDms(gpsState.lat, true)} ${camFormatDms(gpsState.lng, false)}`, big: false });
+      if (document.getElementById('optShowSource').checked) loc.push({ text: `📡 ${camLocationQualityText()}`, big: false });
+      if (document.getElementById('optShowMotion').checked) {
+        if (gpsState.speed !== null) loc.push({ text: `🚗 ${(gpsState.speed * 3.6).toFixed(1)} km/j`, big: false });
+        const heading = mapState.heading !== null ? mapState.heading : gpsState.heading;
+        if (heading !== null) loc.push({ text: `🧭 Arah ${Math.round(heading)}°`, big: false });
+      }
       if (document.getElementById('optShowAddr').checked) { const a = document.getElementById('optManualAddr').value.trim() || gpsState.address; if (a) loc.push({ text: a, big: false }); }
       if (document.getElementById('optShowNote').checked) { const n = document.getElementById('optNoteText').value.trim(); if (n) note.push({ text: '🏷️ ' + n, big: false }); }
       return { time, loc, note };
@@ -2239,7 +2303,10 @@
 
         const badgeEl = document.getElementById('tsMapBadge');
         badgeEl.style.display = shape === 'circle' ? 'none' : 'block';
-        badgeEl.textContent = gpsState.lat !== null ? `${gpsState.lat.toFixed(4)}, ${gpsState.lng.toFixed(4)}` : 'GPS Maps';
+        badgeEl.textContent = gpsState.lat !== null
+          ? `${gpsState.lat.toFixed(4)}, ${gpsState.lng.toFixed(4)} · ${gpsState.source === 'GPS perangkat' ? 'GPS' : gpsState.source}`
+          : 'GPS Maps';
+        badgeEl.title = `${camLocationQualityText()}${gpsState.address ? ' · ' + gpsState.address : ''}`;
       }
     }
     function camSelectBlock(k) {
@@ -2446,16 +2513,20 @@
 
         // Bottom coordinate strip inside non-circle map
         if (shape !== 'circle') {
-          const bFont = Math.max(10, Math.round(9 * sf));
+          const bFont = Math.max(8, Math.round(8 * sf));
           ctx.font = `800 ${bFont}px monospace`;
-          const bTxt = gpsState.lat !== null ? `${gpsState.lat.toFixed(4)}, ${gpsState.lng.toFixed(4)}` : 'GPS Maps';
-          const bh = bFont + 7 * sf;
+          const bTxt = gpsState.lat !== null ? `${gpsState.lat.toFixed(6)}, ${gpsState.lng.toFixed(6)}` : 'GPS Maps';
+          const detailTxt = gpsState.acc !== null ? `±${gpsState.acc} m · ${gpsState.source === 'GPS perangkat' ? 'GPS' : gpsState.source}` : gpsState.source;
+          const bh = bFont * 2 + 9 * sf;
           ctx.fillStyle = 'rgba(5, 11, 24, 0.78)';
           ctx.fillRect(mx, my + sizeOut - bh, sizeOut, bh);
           ctx.fillStyle = '#f8fafc';
           ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(bTxt, mx + sizeOut / 2, my + sizeOut - bh / 2);
+          ctx.textBaseline = 'top';
+          ctx.fillText(bTxt, mx + sizeOut / 2, my + sizeOut - bh + 2 * sf, sizeOut - 8 * sf);
+          ctx.font = `700 ${Math.max(7, Math.round(7 * sf))}px sans-serif`;
+          ctx.fillStyle = '#bae6fd';
+          ctx.fillText(detailTxt, mx + sizeOut / 2, my + sizeOut - bh + bFont + 4 * sf, sizeOut - 8 * sf);
           ctx.textAlign = 'left';
         }
         ctx.restore();
@@ -2529,6 +2600,9 @@
         convSetSourceTab('upload');
         document.getElementById('convTargetFormat').value = 'pdf';
         document.getElementById('convMergeMode').value = 'merge';
+      } else if (preset === 'pdf-split') {
+        convSetSourceTab('upload');
+        document.getElementById('convTargetFormat').value = 'pdf_split';
       }
       convUpdateFormatUI();
     }
@@ -2544,11 +2618,14 @@
     function convUpdateFormatUI() {
       const fmt = document.getElementById('convTargetFormat').value;
       const isPdf = fmt === 'pdf';
+      const isPdfSplit = fmt === 'pdf_split';
       const isImgOut = fmt === 'jpg' || fmt === 'png';
       document.getElementById('convMergeField').style.display = isPdf ? 'flex' : 'none';
       document.getElementById('convDpiField').style.display = isImgOut ? 'flex' : 'none';
       document.getElementById('convExcelScaleField').style.display = isPdf ? 'flex' : 'none';
       document.getElementById('convImgFitField').style.display = isPdf ? 'flex' : 'none';
+      document.getElementById('convSplitHint').style.display = isPdfSplit ? 'block' : 'none';
+      if (isPdfSplit) convSetSourceTab('upload');
       convUpdatePaperPreview();
     }
 
@@ -2602,7 +2679,7 @@
 
       document.getElementById('paperPreviewTitle').textContent = `${ps} · ${ori === 'landscape' ? 'Landscape' : 'Portrait'}`;
       document.getElementById('paperPreviewDim').textContent = `${w} × ${h} mm · Margin A:${m.top} B:${m.bottom} Ki:${m.left} Ka:${m.right} mm`;
-      const fmtLabel = ({ pdf: mmode === 'merge' ? 'PDF (Gabung 1 File)' : 'PDF (Per File)', docx:'Word (.docx)', xlsx:'Excel (.xlsx)', jpg:'Gambar JPG', png:'Gambar PNG' })[fmt];
+      const fmtLabel = ({ pdf: mmode === 'merge' ? 'PDF (Gabung 1 File)' : 'PDF (Per File)', pdf_split:'PDF (Pisah per Halaman)', docx:'Word (.docx)', xlsx:'Excel (.xlsx)', jpg:'Gambar JPG', png:'Gambar PNG' })[fmt];
       document.getElementById('paperPreviewMode').textContent = 'Target Output: ' + fmtLabel;
     }
 
@@ -2698,6 +2775,11 @@
 
     function readFileAsDataURL(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); }); }
     function readFileAsArrayBuffer(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsArrayBuffer(file); }); }
+    function convIsPdfFile(file) { return /\.pdf$/i.test(file.name) || file.type === 'application/pdf'; }
+    function convIsImageFile(file) { return (file.type || '').startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(file.name); }
+    function convSafeOutputBase(value, fallback) {
+      return String(value || fallback).replace(/\.(pdf|docx|xlsx|png|jpe?g)$/i, '').replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').replace(/[. ]+$/g, '').trim() || fallback;
+    }
     function uint8ToBase64(bytes) { let b = ''; for (let i = 0; i < bytes.length; i += 0x8000) b += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(b); }
     function base64ToUint8(b64) { const bin = atob(b64), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
 
@@ -2731,7 +2813,11 @@
       const { PDFDocument } = window.PDFLib;
       const merged = await PDFDocument.create();
       for (const b64 of pdfB64List) {
-        const src = await PDFDocument.load(base64ToUint8(b64));
+        const value = String(b64 || '');
+        const comma = value.indexOf(',');
+        const encoded = value.startsWith('data:') && comma >= 0 ? value.slice(comma + 1) : value;
+        if (!encoded) throw new Error('Data PDF kosong saat proses penggabungan.');
+        const src = await PDFDocument.load(base64ToUint8(encoded));
         (await merged.copyPages(src, src.getPageIndices())).forEach(p => merged.addPage(p));
       }
       return uint8ToBase64(await merged.save());
@@ -2756,6 +2842,8 @@
       const customName = document.getElementById('convOutputName').value.trim();
 
       document.getElementById('convLogBox').innerHTML = '';
+      document.getElementById('convResultPanel').style.display = 'none';
+      document.getElementById('convResultList').innerHTML = '';
       const savedResults = [];
 
       const convDestTarget = (document.getElementById('convSaveTarget') && document.getElementById('convSaveTarget').value) || (isUserLoggedIn() ? 'both' : 'local');
@@ -2776,11 +2864,11 @@
           convSetProgress(5, 'Menyiapkan antrean file...', `Memproses ${convLocalFiles.length} file lokal -> ${targetFormat.toUpperCase()}`);
 
           if (targetFormat === 'jpg' || targetFormat === 'png') {
+            if (!convLocalFiles.every(convIsPdfFile)) throw new Error('PDF → Gambar hanya menerima file PDF. Hapus file lain dari antrean lalu coba lagi.');
             await ensurePdfJs();
             const mime = targetFormat === 'png' ? 'image/png' : 'image/jpeg';
             for (let fi = 0; fi < convLocalFiles.length; fi++) {
               const file = convLocalFiles[fi];
-              if (!file.name.toLowerCase().endsWith('.pdf')) continue;
               const pdf = await window.pdfjsLib.getDocument({ data: await readFileAsArrayBuffer(file) }).promise;
               const base = file.name.replace(/\.pdf$/i, '');
               for (let p = 1; p <= pdf.numPages; p++) {
@@ -2797,23 +2885,70 @@
                 if (r.success) savedResults.push(r);
               }
             }
-          } else if (targetFormat === 'pdf' && mergeMode === 'merge' && convLocalFiles.every(f => f.type.startsWith('image/'))) {
-            convSetProgress(30, 'Menyusun gambar ke PDF ' + paperSize + '...', 'Membaca gambar presisi...');
-            const urls = [];
-            for (const f of convLocalFiles) {
-              const raw = await readFileAsDataURL(f);
-              if (f.type === 'image/jpeg' || f.type === 'image/png') urls.push(raw);
-              else {
-                const img = await loadImageObj(raw);
-                const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-                c.getContext('2d').drawImage(img, 0, 0);
-                urls.push(c.toDataURL('image/jpeg', 0.94));
+          } else if (targetFormat === 'pdf_split') {
+            if (!convLocalFiles.every(convIsPdfFile)) throw new Error('Pisah PDF hanya menerima file PDF. Hapus file lain dari antrean lalu coba lagi.');
+            await ensurePdfLib();
+            const { PDFDocument } = window.PDFLib;
+            for (let fi = 0; fi < convLocalFiles.length; fi++) {
+              const file = convLocalFiles[fi];
+              const sourcePdf = await PDFDocument.load(await readFileAsArrayBuffer(file));
+              const pageCount = sourcePdf.getPageCount();
+              if (!pageCount) throw new Error(`${file.name} tidak memiliki halaman PDF yang dapat dipisahkan.`);
+              const sourceName = file.name.replace(/\.pdf$/i, '');
+              for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
+                const singlePage = await PDFDocument.create();
+                const [page] = await singlePage.copyPages(sourcePdf, [pageIndex]);
+                singlePage.addPage(page);
+                const pageNumber = pageIndex + 1;
+                const prefix = convSafeOutputBase(
+                  customName ? `${customName}${convLocalFiles.length > 1 ? '_' + sourceName : ''}` : sourceName,
+                  'Dokumen'
+                );
+                const result = await gasCall('saveBase64ToDrive', {
+                  base64Data: uint8ToBase64(await singlePage.save()),
+                  fileName: `${prefix}_Hal_${String(pageNumber).padStart(3, '0')}.pdf`,
+                  mimeType: 'application/pdf',
+                  useSubfolder: USE_SUBFOLDER,
+                  subFolderName: 'Konverter',
+                  destTarget: convDestTarget
+                });
+                if (!result.success) throw new Error(`${file.name}, halaman ${pageNumber}: ${result.error}`);
+                savedResults.push(result);
+                convSetProgress(((fi + pageNumber / pageCount) / convLocalFiles.length) * 95, `Pisah ${file.name} (${pageNumber}/${pageCount})`, `Halaman ${pageNumber} berhasil dibuat.`);
               }
             }
-            convSetProgress(70, 'Menyimpan ke Google Drive...', 'Menyusun halaman PDF...');
-            const pdfB64 = await buildImagesToPdfBase64(urls, paperSize, orientation, customMargins, imgFitMode, customWidthMm, customHeightMm);
+          } else if (targetFormat === 'pdf' && mergeMode === 'merge' && convLocalFiles.every(f => convIsPdfFile(f) || convIsImageFile(f)) && (convLocalFiles.length > 1 || convIsImageFile(convLocalFiles[0]))) {
+            const pdfCollector = [];
+            for (let i = 0; i < convLocalFiles.length; i++) {
+              const file = convLocalFiles[i];
+              convSetProgress(10 + (i / convLocalFiles.length) * 70, `Menyiapkan ${file.name}...`, `Memproses ${i + 1}/${convLocalFiles.length}`);
+              if (convIsPdfFile(file)) {
+                const result = await gasCall('convertUploadedFile', {
+                  base64Data: await readFileAsDataURL(file),
+                  fileName: file.name,
+                  mimeType: file.type || 'application/pdf',
+                  options: { ...serverOptsBase, returnBase64Only: true }
+                });
+                if (!result.success) throw new Error(`${file.name}: ${result.error}`);
+                pdfCollector.push(result.base64);
+              } else {
+                const raw = await readFileAsDataURL(file);
+                let imageData = raw;
+                if (!raw.startsWith('data:image/jpeg') && !raw.startsWith('data:image/png')) {
+                  const image = await loadImageObj(raw);
+                  const canvas = document.createElement('canvas');
+                  canvas.width = image.width;
+                  canvas.height = image.height;
+                  canvas.getContext('2d').drawImage(image, 0, 0);
+                  imageData = canvas.toDataURL('image/jpeg', 0.94);
+                }
+                pdfCollector.push(await buildImagesToPdfBase64([imageData], paperSize, orientation, customMargins, imgFitMode, customWidthMm, customHeightMm));
+              }
+            }
+            convSetProgress(90, 'Menggabungkan PDF...', 'Menjaga urutan antrean dokumen.');
+            const pdfB64 = await mergePdfBase64List(pdfCollector);
             const r = await gasCall('saveBase64ToDrive', {
-              base64Data: pdfB64, fileName: (customName || 'Gabungan_Gambar_' + timestampSlug()) + '.pdf',
+              base64Data: pdfB64, fileName: convSafeOutputBase(customName, 'Gabungan_Dokumen_' + timestampSlug()) + '.pdf',
               mimeType: 'application/pdf', useSubfolder: USE_SUBFOLDER, subFolderName: 'Konverter', destTarget: convDestTarget
             });
             if (r.success) savedResults.push(r);
@@ -2843,6 +2978,7 @@
         } else {
           const pickedIds = convDriveFiles.filter(f => f.checked).map(f => f.id);
           if (!pickedIds.length) { toast('Pilih folder Drive & centang minimal 1 file.', 'err'); return; }
+          if (targetFormat === 'pdf_split') { toast('Untuk memisahkan halaman PDF, pilih tab "Upload dari HP/PC".', 'err'); return; }
           if (targetFormat === 'jpg' || targetFormat === 'png') { toast('Untuk PDF → Gambar, gunakan tab "Upload dari HP/PC".', 'err'); return; }
           const wantMerge = targetFormat === 'pdf' && mergeMode === 'merge' && pickedIds.length > 1;
           convSetProgress(25, `Mengonversi ${pickedIds.length} file dari folder "${convSelectedFolderName}"...`, `Folder Drive: ${convSelectedFolderName} (${pickedIds.length} file)`);
@@ -2852,6 +2988,9 @@
           });
           if (!batchRes.success) throw new Error(batchRes.error || 'Konversi gagal.');
           if (wantMerge) {
+            if (!batchRes.results.length && batchRes.errors && batchRes.errors.length) {
+              throw new Error(`Semua ${batchRes.errors.length} file gagal dikonversi. ${batchRes.errors[0].error}`);
+            }
             convSetProgress(85, 'Menggabungkan seluruh folder jadi 1 PDF...', 'Menggabungkan ' + batchRes.results.length + ' dokumen...');
             const r = await gasCall('saveBase64ToDrive', {
               base64Data: await mergePdfBase64List(batchRes.results.map(x => x.base64)),
@@ -2864,10 +3003,12 @@
           }
           if (batchRes.errors && batchRes.errors.length) {
             batchRes.errors.forEach(er => convSetProgress(95, null, `Dilewati: ${er.fileName} (${er.error})`));
+            if (savedResults.length) toast(`${batchRes.errors.length} file gagal; hasil yang berhasil tetap tersimpan.`, 'err');
           }
         }
 
         const destLabel = convDestTarget === 'local' ? 'HP Anda (Unduhan)' : convDestTarget === 'drive' ? 'Google Drive (Data foto)' : 'HP & Google Drive'; convSetProgress(100, 'Selesai! Tersimpan di ' + destLabel, `Berhasil memproses ${savedResults.length} file.`);
+        document.querySelector('#convResultPanel .panel-title').textContent = `✅ ${savedResults.length} hasil tersimpan di ${destLabel}`;
         document.getElementById('convResultPanel').style.display = 'block';
         document.getElementById('convResultList').innerHTML = savedResults.map(renderSavedCard).join('');
         initDriveStatus();
